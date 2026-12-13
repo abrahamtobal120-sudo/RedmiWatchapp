@@ -164,7 +164,7 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
       bytes.append(b)
       i = j
     }
-    return IOBluetoothSDPUUID(bytes: bytes, length: UInt32(bytes.count))
+    return IOBluetoothSDPUUID(bytes: bytes, length: bytes.count)
   }
 
   private func connect(id: String, uuid: String, result: @escaping FlutterResult) {
@@ -306,7 +306,7 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
       state.sink?(true)
       finishPending(error: nil)
     } else {
-      let chId = rfcommChannel.getChannelID()
+      let chId = rfcommChannel.getID()
       errors.append("canal \(chId): \(SppBridge.text(error))")
       channel = nil
       nextAfterFailure(chId)
