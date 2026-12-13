@@ -53,7 +53,7 @@ class SavedWatch {
 
 /// Keeps the auth key in the OS keystore (Android Keystore / Windows DPAPI).
 class AuthKeyStore {
-  AuthKeyStore([FlutterSecureStorage? storage]) : _s = storage ?? const FlutterSecureStorage();
+  AuthKeyStore([FlutterSecureStorage? storage]) : _s = storage ?? const FlutterSecureStorage(mOptions: MacOsOptions(usesDataProtectionKeychain: false));
   final FlutterSecureStorage _s;
 
   static const _kKey = 'auth_key';

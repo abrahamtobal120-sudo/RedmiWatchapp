@@ -132,7 +132,7 @@ class _ConnectPageState extends State<WatchConnectPage> {
               const SizedBox(height: 8),
               Text(
                 '1. Empareja el reloj desde la configuración de Bluetooth '
-                '${Platform.isWindows ? 'de Windows (Configuración > Bluetooth y dispositivos)' : 'del teléfono'}.\n'
+                '${Platform.isWindows ? 'de Windows (Configuración > Bluetooth y dispositivos)' : Platform.isMacOS ? 'de la Mac (Ajustes del Sistema > Bluetooth)' : 'del teléfono'}.\n'
                 '2. Elígelo aquí abajo.\n'
                 '3. Saca su llave con tu cuenta Xiaomi, o pégala si ya la tienes.',
               ),

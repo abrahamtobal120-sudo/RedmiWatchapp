@@ -36,7 +36,7 @@ abstract class SecretStore {
 }
 
 class SystemSecretStore implements SecretStore {
-  SystemSecretStore([FlutterSecureStorage? s]) : _s = s ?? const FlutterSecureStorage();
+  SystemSecretStore([FlutterSecureStorage? s]) : _s = s ?? const FlutterSecureStorage(mOptions: MacOsOptions(usesDataProtectionKeychain: false));
   final FlutterSecureStorage _s;
   @override
   Future<String?> read(String key) => _s.read(key: key);

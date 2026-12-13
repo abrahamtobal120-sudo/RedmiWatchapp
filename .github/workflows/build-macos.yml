@@ -1,0 +1,37 @@
+# Builds Zinarix Watch for macOS (universal: Apple Silicon and Intel) and
+# uploads ZinarixWatch-mac.zip as an artifact. The macos/ folder is generated
+# by `flutter create` and then patched by macos_overlay/apply.sh.
+name: Compilar Mac
+
+on:
+  push:
+    branches: [mac]
+  workflow_dispatch:
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - run: flutter config --enable-macos-desktop
+      - run: flutter create --platforms=macos --org mx.metta --project-name metta_watch .
+      - run: bash macos_overlay/apply.sh
+      - run: flutter pub get
+      - run: flutter build macos --release --build-number=${{ github.run_number }} --build-name=1.0.${{ github.run_number }} --dart-define=APP_BUILD=${{ github.run_number }}
+      - name: Zip the app
+        run: |
+          APP="$(ls -d build/macos/Build/Products/Release/*.app | head -1)"
+          codesign --force --deep --sign - "$APP"
+          ditto -c -k --keepParent "$APP" ZinarixWatch-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zinarix-watch-mac
+          path: ZinarixWatch-mac.zip
