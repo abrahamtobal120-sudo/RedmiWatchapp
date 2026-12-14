@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/services.dart' show PlatformException;
+import 'package:flutter/services.dart' show PlatformException, rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/services/install_service.dart';
@@ -101,6 +101,35 @@ class _InstallerPageState extends State<InstallerPage> {
     }
   }
 
+  /// Apps that ship inside this app: one tap installs them on the watch.
+  static const _bundled = [
+    ('Calculadora', 'Calculadora.rpk', Icons.calculate),
+    ('Notas', 'Notas.rpk', Icons.note),
+    ('Atrapa el punto (juego)', 'Atrapa-el-punto.rpk', Icons.sports_esports),
+    ('Cronómetro y temporizador', 'Cronometro.rpk', Icons.timer),
+    ('Linterna', 'Linterna.rpk', Icons.flashlight_on),
+    ('Mi Ruta GPS', 'Mi-Ruta-GPS.rpk', Icons.map),
+    ('Prueba de Bluetooth', 'BT-Llamadas-release.rpk', Icons.bluetooth),
+  ];
+
+  Future<void> _installBundled(String asset) async {
+    try {
+      final data = await rootBundle.load('assets/watch_apps/$asset');
+      final bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      if (!mounted) return;
+      setState(() {
+        _progress = null;
+        _fileError = null;
+        _file = FileInspector.inspect(bytes, fileName: asset);
+      });
+      _startInstall();
+    } on InvalidInstallFile catch (e) {
+      if (mounted) setState(() => _fileError = e.message);
+    } on Object catch (e) {
+      if (mounted) setState(() => _fileError = 'No pude preparar $asset: $e');
+    }
+  }
+
   void _startInstall() {
     final f = _file!;
     final w = context.session.watch!;
@@ -157,6 +186,21 @@ class _InstallerPageState extends State<InstallerPage> {
                 ],
               ),
             ),
+          ],
+        ),
+        Section(
+          title: 'Apps incluidas',
+          subtitle: 'Toca Instalar y espera a que llegue a 100 %. Deja el reloj cerca y con la pantalla prendida.',
+          children: [
+            for (final (label, asset, icon) in _bundled)
+              ListTile(
+                leading: Icon(icon),
+                title: Text(label),
+                trailing: FilledButton(
+                  onPressed: busy ? null : () => _installBundled(asset),
+                  child: const Text('Instalar'),
+                ),
+              ),
           ],
         ),
         Section(
