@@ -226,6 +226,17 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
     (sender as? IOBluetoothDevicePair)?.replyUserConfirmation(true)
   }
 
+  /// Older pairing that asks for a PIN: Xiaomi watches use 0000.
+  @objc func devicePairingPINCodeRequest(_ sender: Any!) {
+    guard let p = sender as? IOBluetoothDevicePair else { return }
+    var pin = BluetoothPINCode()
+    pin.data.0 = 0x30
+    pin.data.1 = 0x30
+    pin.data.2 = 0x30
+    pin.data.3 = 0x30
+    p.replyPINCode(4, pinCode: &pin)
+  }
+
   @objc func devicePairingFinished(_ sender: Any!, error: IOReturn) {
     guard let p = sender as? IOBluetoothDevicePair, p === pairing else { return }
     pairing = nil
@@ -249,6 +260,8 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
   }
 
   private func connect(id: String, uuid: String, result: @escaping FlutterResult) {
+    pairing?.stop()
+    pairing = nil
     finishPending(error: "Se reemplazó por otra conexión.")
     close()
     let addr = id.replacingOccurrences(of: ":", with: "-").lowercased()
