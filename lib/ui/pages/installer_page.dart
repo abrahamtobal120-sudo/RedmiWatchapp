@@ -52,14 +52,15 @@ class _InstallerPageState extends State<InstallerPage> {
   void _refresh() => setState(() => _apps = context.session.watch!.installedApps());
 
   Future<void> _pick() async {
-    final PickedFile? f;
+    final PickedFile? picked;
     try {
-      f = await pickOneFile(extensions: ['rpk', 'bin', 'face', 'zip'], title: 'Elige una app o carátula');
+      picked = await pickOneFile(extensions: ['rpk', 'bin', 'face', 'zip'], title: 'Elige una app o carátula');
     } catch (e) {
       if (mounted) setState(() => _fileError = 'No pude abrir el archivo: ${e is PlatformException ? e.message : e}');
       return;
     }
-    if (f == null) return;
+    if (picked == null) return;
+    final f = picked;
     setState(() {
       _progress = null;
       try {
