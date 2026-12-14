@@ -160,9 +160,10 @@ class _ConnectPageState extends State<WatchConnectPage> {
       );
       return;
     }
-    setState(() => _status = 'Conectando con ${w.name}… Si el reloj pide confirmar, acepta.');
+    final watch = w;
+    setState(() => _status = 'Conectando con ${watch.name}… Si el reloj pide confirmar, acepta.');
     await context.session.pair(
-      SavedWatch(w.id, w.name, w.kind == TransportKind.ble ? 'ble' : 'spp'),
+      SavedWatch(watch.id, watch.name, watch.kind == TransportKind.ble ? 'ble' : 'spp'),
       AuthKey.parse(_key.text),
     );
     if (mounted) setState(() => _status = null);
