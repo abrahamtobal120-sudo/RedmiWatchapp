@@ -92,6 +92,34 @@ final class WatchChannels: NSObject {
         self?.ringTimer?.invalidate()
         self?.ringTimer = nil
         result(nil)
+      case "pickFile":
+        // Native open panel: the plugin's panel did not show up on some Macs.
+        let exts = ((call.arguments as? [String: Any])?["extensions"] as? [String]) ?? []
+        let title = ((call.arguments as? [String: Any])?["title"] as? String) ?? "Elige un archivo"
+        DispatchQueue.main.async {
+          NSApp.activate(ignoringOtherApps: true)
+          let panel = NSOpenPanel()
+          panel.title = title
+          panel.message = title
+          panel.canChooseFiles = true
+          panel.canChooseDirectories = false
+          panel.allowsMultipleSelection = false
+          panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+          let done: (NSApplication.ModalResponse) -> Void = { resp in
+            guard resp == .OK, let url = panel.url else { result(nil); return }
+            if !exts.isEmpty && !exts.contains(url.pathExtension.lowercased()) {
+              result(FlutterError(code: "ext", message: "Ese archivo no es \(exts.map { "." + $0 }.joined(separator: ", "))", details: nil))
+              return
+            }
+            guard let data = try? Data(contentsOf: url) else {
+              result(FlutterError(code: "read", message: "No pude leer el archivo", details: nil))
+              return
+            }
+            result(["name": url.lastPathComponent, "path": url.path, "bytes": FlutterStandardTypedData(bytes: data)])
+          }
+          if let w = self, w.isVisible { panel.beginSheetModal(for: w, completionHandler: done) }
+          else { done(panel.runModal()) }
+        }
       default: result(nil)  // lock, sendKey, autostart, background
       }
     }

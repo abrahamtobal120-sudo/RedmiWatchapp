@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'dart:convert';
+import 'dart:io' show Platform;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 
 import '../app/brand.dart';
@@ -180,6 +182,15 @@ extension SessionX on BuildContext {
 typedef PickedFile = ({String name, String? path, Uint8List bytes});
 
 Future<PickedFile?> pickOneFile({List<String>? extensions, String? title}) async {
+  if (Platform.isMacOS) {
+    // The plugin's panel did not open on some Macs; use the runner's own.
+    final r = await const MethodChannel('metta_watch/system').invokeMapMethod<String, Object?>(
+      'pickFile',
+      {'extensions': extensions ?? const <String>[], 'title': title ?? 'Elige un archivo'},
+    );
+    if (r == null) return null;
+    return (name: r['name'] as String, path: r['path'] as String?, bytes: r['bytes'] as Uint8List);
+  }
   final files = await FilePicker.pickFiles(
     dialogTitle: title,
     type: extensions == null ? FileType.any : FileType.custom,
