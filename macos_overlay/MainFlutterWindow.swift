@@ -99,8 +99,9 @@ final class WatchChannels: NSObject {
   }
 }
 
-/// RFCOMM serial port to the watch. The watch has to be paired first in
-/// System Settings > Bluetooth. All IOBluetooth work runs on the main thread.
+/// RFCOMM serial port to the watch. The watch does not need to be paired in
+/// System Settings first: "scan" finds it nearby and "connect" pairs it when
+/// needed. All IOBluetooth work runs on the main thread.
 final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
   private let data = SinkHolder()
   private let state = SinkHolder()
@@ -111,6 +112,10 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
   private var triedChannels: [BluetoothRFCOMMChannelID] = []
   private var errors: [String] = []
   private var timeout: Timer?
+  private var pairing: IOBluetoothDevicePair?
+  private var inquiry: IOBluetoothDeviceInquiry?
+  private var scanResult: FlutterResult?
+  private var scanFound: [String: String] = [:]
 
   func register(_ m: FlutterBinaryMessenger, keep: inout [AnyObject]) {
     let d = FlutterEventChannel(name: "metta_watch/spp_data", binaryMessenger: m)
@@ -126,6 +131,9 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
     switch call.method {
     case "bonded":
       result(bonded())
+    case "scan":
+      let secs = ((call.arguments as? [String: Any])?["seconds"] as? Int) ?? 10
+      scan(seconds: secs, result: result)
     case "connect":
       guard let args = call.arguments as? [String: Any], let id = args["id"] as? String,
         let uuid = args["uuid"] as? String
@@ -137,6 +145,8 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
       }
       write(typed.data, result: result)
     case "disconnect":
+      pairing?.stop()
+      pairing = nil
       finishPending(error: "Se canceló la conexión.")
       close()
       result(nil)
@@ -151,6 +161,77 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
       let id = (d.addressString ?? "").replacingOccurrences(of: "-", with: ":").uppercased()
       return ["id": id, "name": (d.name?.isEmpty == false ? d.name! : id)]
     }
+  }
+
+  private static func idOf(_ d: IOBluetoothDevice) -> String {
+    (d.addressString ?? "").replacingOccurrences(of: "-", with: ":").uppercased()
+  }
+
+  /// Bluetooth Classic inquiry: nearby devices, paired or not.
+  private func scan(seconds: Int, result: @escaping FlutterResult) {
+    if let old = scanResult {
+      scanResult = nil
+      old(scanList())
+    }
+    inquiry?.stop()
+    scanFound = [:]
+    scanResult = result
+    guard let inq = IOBluetoothDeviceInquiry(delegate: self) else {
+      scanResult = nil
+      return result(FlutterError(code: "scan", message: "No pude buscar por Bluetooth.", details: nil))
+    }
+    inq.updateNewDeviceNames = true
+    inq.inquiryLength = UInt8(max(4, min(seconds, 30)))
+    inquiry = inq
+    let r = inq.start()
+    if r != ioOK {
+      inquiry = nil
+      scanResult = nil
+      result(FlutterError(code: "scan", message: "No pude buscar por Bluetooth (\(SppBridge.text(r))).", details: nil))
+    }
+  }
+
+  private func scanList() -> [[String: String]] {
+    scanFound.map { ["id": $0.key, "name": $0.value] }
+  }
+
+  private func remember(_ d: IOBluetoothDevice) {
+    let id = SppBridge.idOf(d)
+    guard !id.isEmpty else { return }
+    let name = d.name ?? ""
+    if !name.isEmpty || scanFound[id] == nil { scanFound[id] = name.isEmpty ? id : name }
+  }
+
+  @objc func deviceInquiryDeviceFound(_ sender: IOBluetoothDeviceInquiry!, device: IOBluetoothDevice!) {
+    if let d = device { remember(d) }
+  }
+
+  @objc func deviceInquiryDeviceNameUpdated(_ sender: IOBluetoothDeviceInquiry!, device: IOBluetoothDevice!, devicesRemaining: UInt32) {
+    if let d = device { remember(d) }
+  }
+
+  @objc func deviceInquiryComplete(_ sender: IOBluetoothDeviceInquiry!, error: IOReturn, aborted: Bool) {
+    guard sender === inquiry else { return }
+    inquiry = nil
+    for case let d as IOBluetoothDevice in (sender.foundDevices() ?? []) { remember(d) }
+    if let r = scanResult {
+      scanResult = nil
+      r(scanList())
+    }
+  }
+
+  // MARK: pairing (when the watch is not paired with this Mac yet)
+
+  @objc func devicePairingUserConfirmationRequest(_ sender: Any!, numericValue: BluetoothNumericValue) {
+    (sender as? IOBluetoothDevicePair)?.replyUserConfirmation(true)
+  }
+
+  @objc func devicePairingFinished(_ sender: Any!, error: IOReturn) {
+    guard let p = sender as? IOBluetoothDevicePair, p === pairing else { return }
+    pairing = nil
+    if error != ioOK { errors.append("emparejar: \(SppBridge.text(error))") }
+    // Try the serial port anyway: some watches accept it without pairing.
+    startSerial()
   }
 
   private static func sdpUuid(_ s: String) -> IOBluetoothSDPUUID? {
@@ -183,10 +264,24 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
     triedChannels = []
     errors = []
     timeout?.invalidate()
-    timeout = Timer.scheduledTimer(withTimeInterval: 25, repeats: false) { [weak self] _ in
+    timeout = Timer.scheduledTimer(withTimeInterval: dev.isPaired() ? 25 : 60, repeats: false) { [weak self] _ in
+      self?.pairing?.stop()
+      self?.pairing = nil
       self?.close()
-      self?.finishPending(error: "El reloj no respondió (¿está cerca y con el Bluetooth prendido?).")
+      self?.finishPending(error: "El reloj no respondió (¿está cerca, con la pantalla prendida y sin el teléfono conectado?).")
     }
+    if !dev.isPaired(), let p = IOBluetoothDevicePair(device: dev) {
+      p.delegate = self
+      pairing = p
+      if p.start() == ioOK { return }  // continues in devicePairingFinished
+      pairing = nil
+      errors.append("emparejar: no empezó")
+    }
+    startSerial()
+  }
+
+  private func startSerial() {
+    guard let dev = device, let sdp = pendingUuid, pending != nil else { return }
     // Same order as Windows/Android: the channel the watch announces for the
     // serial port service first, then channel 1.
     if let rec = dev.getServiceRecord(for: sdp) {
@@ -245,8 +340,8 @@ final class SppBridge: NSObject, IOBluetoothRFCOMMChannelDelegate {
   private func failPending() {
     let detail = errors.isEmpty ? "sin detalle" : errors.joined(separator: "; ")
     finishPending(
-      error: "No pude abrir el puerto serie del reloj (\(detail)). Revisa que esté emparejado en "
-        + "Ajustes del Sistema > Bluetooth de la Mac y que el teléfono no esté conectado a él.")
+      error: "No pude conectarme al reloj (\(detail)). Apaga el Bluetooth del teléfono al que estaba "
+        + "conectado, deja el reloj prendido junto a la Mac y vuelve a intentar.")
   }
 
   private func finishPending(error: String?) {

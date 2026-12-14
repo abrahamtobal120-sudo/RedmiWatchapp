@@ -41,6 +41,19 @@ class SppTransport implements WatchTransport {
     return [for (final m in list) FoundWatch(m['id']! as String, (m['name'] as String?) ?? '?', TransportKind.spp)];
   }
 
+  /// Nearby Bluetooth Classic devices, paired or not. Only the Mac implements
+  /// it for now; elsewhere it returns an empty list.
+  static Future<List<FoundWatch>> nearbyDevices({int seconds = 10}) async {
+    try {
+      final list = await _method.invokeListMethod<Map<Object?, Object?>>('scan', {'seconds': seconds}) ?? const [];
+      return [for (final m in list) FoundWatch(m['id']! as String, (m['name'] as String?) ?? '?', TransportKind.spp)];
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException catch (e) {
+      throw TransportException(e.message ?? e.code);
+    }
+  }
+
   @override
   Future<void> connect(String deviceId) async {
     if (serviceUuid.isEmpty) {

@@ -34,11 +34,17 @@ class _ConnectPageState extends State<WatchConnectPage> {
   bool _loading = false;
   String? _error;
   bool _hideKey = true;
+  String? _status;
+
+  /// On the Mac the watch does not have to be paired first: the app finds it.
+  bool get _canSearch => Platform.isMacOS;
 
   @override
   void initState() {
     super.initState();
-    _refresh();
+    _refresh().then((_) {
+      if (mounted && _canSearch && _picked == null) _autoFind();
+    });
   }
 
   @override
@@ -72,6 +78,43 @@ class _ConnectPageState extends State<WatchConnectPage> {
     }
   }
 
+  static FoundWatch? _best(List<FoundWatch> list) =>
+      list.where((w) => SppTransport.redmiWatch6Name.hasMatch(w.name)).firstOrNull ??
+      list.where((w) => w.looksLikeRedmiWatch).firstOrNull;
+
+  /// Looks for the watch nearby (paired or not) and picks it.
+  Future<FoundWatch?> _autoFind() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _status = 'Buscando tu reloj cerca de la Mac…';
+    });
+    try {
+      final near = await SppTransport.nearbyDevices(seconds: 10);
+      final merged = [..._found];
+      for (final w in near) {
+        if (!merged.any((x) => x.id == w.id)) merged.add(w);
+      }
+      merged.sort((a, b) => (b.looksLikeRedmiWatch ? 1 : 0) - (a.looksLikeRedmiWatch ? 1 : 0));
+      if (!mounted) return null;
+      setState(() {
+        _found = merged;
+        _picked ??= _best(merged);
+      });
+      return _picked;
+    } catch (e) {
+      if (mounted) setState(() => _error = 'No pude buscar el reloj: $e');
+      return null;
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _status = null;
+        });
+      }
+    }
+  }
+
   Future<void> _scanBle() async {
     setState(() => _loading = true);
     final list = <FoundWatch>[..._found];
@@ -96,24 +139,33 @@ class _ConnectPageState extends State<WatchConnectPage> {
       _key.text = key;
       _error = null;
     });
-    if (w != null) await _connect();
+    if (w != null || _canSearch) await _connect();
   }
 
   Future<void> _connect() async {
-    final w = _picked;
     final err = AuthKey.validate(_key.text);
-    if (w == null) {
-      setState(() => _error = 'Elige tu reloj de la lista.');
-      return;
-    }
     if (err != null) {
       setState(() => _error = err);
       return;
     }
+    var w = _picked;
+    if (w == null && _canSearch) w = await _autoFind();
+    if (!mounted) return;
+    if (w == null) {
+      setState(
+        () => _error = _canSearch
+            ? 'No encontré el reloj cerca. Apaga el Bluetooth del teléfono al que estaba conectado, '
+                  'deja el reloj con la pantalla prendida junto a la Mac y toca Conectar otra vez.'
+            : 'Elige tu reloj de la lista.',
+      );
+      return;
+    }
+    setState(() => _status = 'Conectando con ${w.name}… Si el reloj pide confirmar, acepta.');
     await context.session.pair(
       SavedWatch(w.id, w.name, w.kind == TransportKind.ble ? 'ble' : 'spp'),
       AuthKey.parse(_key.text),
     );
+    if (mounted) setState(() => _status = null);
   }
 
   @override
@@ -130,6 +182,14 @@ class _ConnectPageState extends State<WatchConnectPage> {
             children: [
               Text('Conecta tu Redmi Watch 6', style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 8),
+              if (_canSearch)
+                const Text(
+                  '1. Apaga el Bluetooth del teléfono al que estaba conectado el reloj.\n'
+                  '2. Deja el reloj con la pantalla prendida junto a la Mac.\n'
+                  '3. Pega la llave (o sácala con tu cuenta Xiaomi) y toca Conectar. '
+                  'La app busca el reloj y lo empareja sola.',
+                )
+              else
               Text(
                 '1. Empareja el reloj desde la configuración de Bluetooth '
                 '${Platform.isWindows ? 'de Windows (Configuración > Bluetooth y dispositivos)' : Platform.isMacOS ? 'de la Mac (Ajustes del Sistema > Bluetooth)' : 'del teléfono'}.\n'
@@ -148,21 +208,30 @@ class _ConnectPageState extends State<WatchConnectPage> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  const Expanded(child: Text('Relojes emparejados')),
+                  Expanded(child: Text(_canSearch ? 'Relojes' : 'Relojes emparejados')),
                   if (_loading) const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                   IconButton(
                     tooltip: 'Actualizar',
                     onPressed: _loading ? null : _refresh,
                     icon: const Icon(Icons.refresh),
                   ),
-                  TextButton(onPressed: _loading ? null : _scanBle, child: const Text('Buscar por BLE')),
+                  if (_canSearch)
+                    TextButton(onPressed: _loading ? null : _autoFind, child: const Text('Buscar cerca'))
+                  else
+                    TextButton(onPressed: _loading ? null : _scanBle, child: const Text('Buscar por BLE')),
                 ],
               ),
+              if (_status != null)
+                ListTile(leading: const Icon(Icons.bluetooth_searching), title: Text(_status!)),
               if (_found.isEmpty && !_loading)
-                const ListTile(
-                  leading: Icon(Icons.info_outline),
-                  title: Text('No veo ningún reloj emparejado'),
-                  subtitle: Text('Empareja el Redmi Watch 6 en el sistema primero.'),
+                ListTile(
+                  leading: const Icon(Icons.info_outline),
+                  title: Text(_canSearch ? 'Todavía no encuentro el reloj' : 'No veo ningún reloj emparejado'),
+                  subtitle: Text(
+                    _canSearch
+                        ? 'No pasa nada: pon la llave y toca Conectar, la app lo vuelve a buscar.'
+                        : 'Empareja el Redmi Watch 6 en el sistema primero.',
+                  ),
                 ),
               RadioGroup<String>(
                 groupValue: _picked?.id,
