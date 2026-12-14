@@ -117,7 +117,7 @@ final class WatchChannels: NSObject {
             }
             result(["name": url.lastPathComponent, "path": url.path, "bytes": FlutterStandardTypedData(bytes: data)])
           }
-          if let w = self, w.isVisible { panel.beginSheetModal(for: w, completionHandler: done) }
+          if let w = NSApp.keyWindow ?? NSApp.mainWindow, w.isVisible { panel.beginSheetModal(for: w, completionHandler: done) }
           else { done(panel.runModal()) }
         }
       default: result(nil)  // lock, sendKey, autostart, background
